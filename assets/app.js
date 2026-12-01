@@ -9,9 +9,10 @@
 /* ------------------------------------------------------------------ */
 
 const S = {
+  base: null,         // promessa de carregamento da base
   cat: null,          // { meta, csts, classificacoes }
   regras: null,       // { meta, variantes, ncm }
-  desc: null,         // descricoes NCM (carregado em segundo plano)
+  desc: null,         // descricoes NCM (carregadas em segundo plano)
   arquivos: [],
   registros: [],
   escolhas: new Map(),
@@ -30,7 +31,7 @@ const $ = (id) => document.getElementById(id);
 
 /* Versão dos assets: ao publicar uma alteração, atualize este valor e o ?v= das
  * tags em index.html. Evita que o navegador use CSS/JS antigos do cache. */
-const VERSAO = "2026.10.29";
+const VERSAO = "2026.12.01";
 
 const CC_PADRAO = "000001";
 const CST_PADRAO = "000";
@@ -124,7 +125,7 @@ async function carregarBase() {
   }
   mostrarStatus("Carregando base de classificação tributária…", "carregando");
   try {
-    const [cat, regras, desc] = await Promise.all([
+    const [cat, regras] = await Promise.all([
       fetch(`data/cst-cclasstrib.json?v=${VERSAO}`).then((r) => {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
@@ -133,24 +134,34 @@ async function carregarBase() {
         if (!r.ok) throw new Error("HTTP " + r.status);
         return r.json();
       }),
-      // As descrições também validam o NCM; se falharem, o site continua útil.
-      fetch(`data/ncm-descricoes.json?v=${VERSAO}`)
-        .then((r) => {
-          if (!r.ok) throw new Error("HTTP " + r.status);
-          return r.json();
-        })
-        .catch(() => null),
     ]);
     S.cat = cat;
     S.regras = regras;
-    S.desc = desc;
     preencherMeta();
     mostrarStatus("");
+    carregarDescricoes(); // 85% do download; não bloqueia a conferência
     return true;
   } catch (e) {
     mostrarStatus("Não foi possível carregar a base de dados (" + e.message + ").", "erro");
     return false;
   }
+}
+
+/** Descrições são complemento: carregam depois e reanalisam o que já estiver na tela. */
+async function carregarDescricoes() {
+  try {
+    const r = await fetch(`data/ncm-descricoes.json?v=${VERSAO}`);
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    S.desc = await r.json();
+  } catch {
+    return;
+  }
+  if (S.registros.length) {
+    for (const reg of S.registros) reg.analise = analisarItem(reg);
+    resumoStatus();
+    renderizar();
+  }
+  if ($("ncmManual").value.trim()) consultarManual();
 }
 
 function preencherMeta() {
@@ -679,8 +690,9 @@ async function processarArquivos() {
     mostrarStatus("Aguarde: ainda estou descompactando os arquivos enviados.", "carregando");
     return;
   }
+  if (S.base) await S.base; // clique antes do fim do carregamento: espera em vez de errar
   if (!S.cat || !S.regras) {
-    mostrarStatus("A base de classificação tributária ainda não foi carregada. Recarregue a página e tente novamente.", "erro");
+    mostrarStatus("Não foi possível carregar a base de classificação tributária. Recarregue a página.", "erro");
     return;
   }
   S.processando = true;
@@ -2224,7 +2236,7 @@ function iniciar() {
   window.addEventListener("afterprint", limparImpressao);
 
   renderArquivos();
-  carregarBase();
+  S.base = carregarBase();
 }
 
 document.addEventListener("DOMContentLoaded", iniciar);
