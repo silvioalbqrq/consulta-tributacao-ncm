@@ -2188,7 +2188,7 @@ function iniciar() {
     if (e.target === $("dlg")) $("dlg").close();
   });
 
-  // Rodapé: copiar a chave Pix / a invoice Lightning e revelar o valor completo.
+  // Rodapé: copiar a chave Pix e revelar o valor completo.
   document.querySelectorAll("[data-copy]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const alvo = $(btn.dataset.copy);
